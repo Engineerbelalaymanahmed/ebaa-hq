@@ -7,7 +7,7 @@
    - Tasks made while the bridge is unreachable go into a queue and are pushed later.
    - Every attempt is written to a visible log (last 40 entries). */
 
-import * as S from './store.js';
+import * as S from './store.js?v=6';
 
 /* The bridge endpoint is fixed in the code. The owner never types a URL or a
    token, and the browser stores neither: access is the server session. */
