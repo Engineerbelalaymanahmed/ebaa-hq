@@ -165,18 +165,53 @@ function fromRow(row, local) {
 
 /* ---------------- push / pull ---------------- */
 
+/* A Google web app takes its parameters in the query string, and the URL has a
+   hard length limit: a long Arabic result pushed one big row past it and the
+   server answered "no_rows". So the short fields go in one call and every long
+   field travels in its own call. */
+const LONG_FIELDS = ['notes', 'result', 'link'];
+const SHORT_FIELDS = ['title', 'department', 'priority', 'status', 'created_at', 'updated_at', 'source'];
+const MAX_ENCODED = 1400;
+
+function encodedLength(payload) {
+  return encodeURIComponent(JSON.stringify(payload)).length;
+}
+
+function planCalls(rows) {
+  const full = JSON.stringify(rows);
+  if (encodeURIComponent(full).length <= MAX_ENCODED) return [rows];
+  const short = rows.map((row) => {
+    const out = { id: row.id };
+    SHORT_FIELDS.forEach((f) => { if (row[f]) out[f] = row[f]; });
+    return out;
+  });
+  const calls = [short];
+  rows.forEach((row) => {
+    LONG_FIELDS.forEach((f) => {
+      if (!row[f]) return;
+      const part = { id: row.id };
+      part[f] = row[f];
+      calls.push([part]);
+    });
+  });
+  return calls;
+}
+
 export async function pushTasks(ids) {
   const tasks = await S.all('tasks');
   const wanted = ids && ids.length ? tasks.filter((t) => ids.includes(t.id)) : tasks;
   if (!wanted.length) return { ok: true, pushed: 0 };
   const rows = wanted.map(toRow);
-  const json = await call({ action: 'upsert', rows: JSON.stringify(rows) }, 25000);
-  await dequeue(rows.map((r) => r.id));
-  await log('ok', `تم إرسال ${rows.length} مهمة إلى الجسر`);
+  const calls = planCalls(rows);
+  for (const batch of calls) {
+    await call({ action: 'upsert', rows: JSON.stringify(batch) }, 25000);
+  }
+  const json = { calls: calls.length };
+  await log('ok', `تم إرسال ${rows.length} مهمة إلى الجسر في ${calls.length} نداء`);
   state.status = 'online';
   state.lastOkAt = new Date().toISOString();
   await renderState();
-  return { ok: true, pushed: rows.length, written: json.written };
+  return { ok: true, pushed: rows.length, calls: calls.length };
 }
 
 export async function pullTasks() {
