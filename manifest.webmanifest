@@ -1,0 +1,15 @@
+{
+  "name": "BELAL AUTOMATION LAB v1 - EBAA VIRTUAL HQ",
+  "short_name": "EBAA HQ",
+  "description": "مقر تشغيل شخصي: مهام، مشاريع، أدوار، معرفة، أتمتة، تقارير.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b1526",
+  "theme_color": "#0b1526",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
