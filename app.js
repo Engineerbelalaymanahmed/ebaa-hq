@@ -5,6 +5,7 @@
 import * as S from './store.js';
 import * as C from './core.js';
 import * as UI from './ui.js';
+import * as SYNC from './sync.js';
 
 function fail(message) {
   const view = document.getElementById('view');
@@ -63,6 +64,7 @@ async function boot() {
   await UI.refreshData();
   await startupRules();
   await UI.render();
+  await SYNC.init();
   const note = document.getElementById('storage-note');
   if (note) note.textContent = 'الحفظ: IndexedDB داخل المتصفح · بلا خادم';
 }
