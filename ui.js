@@ -1,10 +1,10 @@
 /* BELAL AUTOMATION LAB v1 - EBAA VIRTUAL HQ
    ui.js - router, views, forms. Presentation only; all logic lives in core.js and store.js. */
 
-import * as S from './store.js?v=7';
-import * as C from './core.js?v=7';
-import { Office3D, webglAvailable } from './office3d.js?v=7';
-import * as SYNC from './sync.js?v=7';
+import * as S from './store.js?v=8';
+import * as C from './core.js?v=8';
+import { Office3D, webglAvailable } from './office3d.js?v=8';
+import * as SYNC from './sync.js?v=8';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -2071,4 +2071,4 @@ export function bindGlobalActions() {
   document.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCommandBar(); }
   });
-                            }
+                                                       }
