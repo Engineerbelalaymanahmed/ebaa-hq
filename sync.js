@@ -9,6 +9,10 @@
 
 import * as S from './store.js';
 
+/* The bridge endpoint is fixed in the code. The owner never types a URL or a
+   token, and the browser stores neither: access is the server session. */
+export const ENDPOINT = 'https://script.google.com/macros/s/AKfycbxQhjbyxUOfg3i3n2IkPC9Tx2VC3jli5zYkA41FK1m7J0IRdyodEk-XhzGTBRoXfTZ04A/exec';
+
 const CFG_KEY = 'bridge';
 const QUEUE_KEY = 'bridgeQueue';
 const LOG_KEY = 'bridgeLog';
@@ -26,22 +30,26 @@ export const state = {
 let cfgCache = null;
 let pushTimer = null;
 
+function normalizeCfg(raw) {
+  return { endpoint: ENDPOINT, token: '', auto: !(raw && raw.auto === false) };
+}
+
 export async function init() {
-  cfgCache = (await S.kvGet(CFG_KEY, null)) || { endpoint: '', token: '', auto: true };
+  cfgCache = normalizeCfg(await S.kvGet(CFG_KEY, null));
   mountUi();
   await renderState();
-  if (cfgCache.endpoint) ping().catch(() => {});
+  ping().catch(() => {});
   S.bus.addEventListener('tasks', () => schedulePush());
 }
 
 export async function getConfig() {
-  if (!cfgCache) cfgCache = (await S.kvGet(CFG_KEY, null)) || { endpoint: '', token: '', auto: true };
+  if (!cfgCache) cfgCache = normalizeCfg(await S.kvGet(CFG_KEY, null));
   return cfgCache;
 }
 
 export async function setConfig(cfg) {
-  cfgCache = { ...(await getConfig()), ...cfg };
-  await S.kvSet(CFG_KEY, cfgCache);
+  cfgCache = { ...(await getConfig()), ...cfg, endpoint: ENDPOINT, token: '' };
+  await S.kvSet(CFG_KEY, { auto: cfgCache.auto });
   await renderState();
 }
 
@@ -50,18 +58,18 @@ export async function setConfig(cfg) {
 function buildUrl(cfg, params) {
   const u = new URL(cfg.endpoint);
   Object.entries(params).forEach(([k, v]) => u.searchParams.set(k, v));
-  u.searchParams.set('token', cfg.token || '');
   return u.toString();
 }
 
 async function call(params, timeoutMs = 20000) {
   const cfg = await getConfig();
-  if (!cfg.endpoint) throw new Error('لم يتم إدخال رابط الجسر بعد');
+  const auth = await authParams();
+  if (!cfg.endpoint) throw new Error('الجسر غير مُعد');
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   let text;
   try {
-    const res = await fetch(buildUrl(cfg, params), { method: 'GET', signal: ctrl.signal, redirect: 'follow' });
+    const res = await fetch(buildUrl(cfg, { ...auth, ...params }), { method: 'GET', signal: ctrl.signal, redirect: 'follow' });
     text = await res.text();
     if (!res.ok) throw new Error('HTTP ' + res.status);
   } catch (err) {
@@ -78,10 +86,14 @@ async function call(params, timeoutMs = 20000) {
   }
   if (!json.ok) {
     const map = {
-      unauthorized: 'التوكن غير صحيح',
+      unauthorized: json.reason === 'token_required' ? 'الإجراء ده للمالك بس' : 'لازم تسجّل دخول الأول',
       server_not_configured: 'الخادم غير مُعد (TOKEN أو SHEET_ID ناقص)',
       unknown_action: 'إجراء غير معروف على الجسر',
-      all_providers_failed: 'كل مزوّدي الذكاء الاصطناعي فشلوا'
+      all_providers_failed: 'كل مزوّدي الذكاء الاصطناعي فشلوا',
+      empty_prompt: 'اكتب السؤال الأول',
+      knowledge_empty: 'مفيش فهرس معرفة مرفوع على الخادم',
+      knowledge_unreadable: 'الخادم مقدرش يقرأ فهرس المعرفة',
+      no_text: 'مفيش نص للرفع'
     };
     throw new Error(map[json.error] || json.error || 'خطأ من الجسر');
   }
@@ -337,28 +349,38 @@ async function paintPanel(root) {
   if (state.message) status.appendChild(el('span', { class: 'muted', text: ' — ' + state.message }));
   root.appendChild(status);
 
-  const ep = el('input', { class: 'input', id: 'bridge-endpoint', placeholder: 'رابط الـWeb App (…/exec)', value: cfg.endpoint || '' });
-  const tk = el('input', { class: 'input', id: 'bridge-token', placeholder: 'التوكن', type: 'password', value: cfg.token || '' });
-  root.appendChild(el('label', { class: 'tiny muted', text: 'رابط الجسر' }));
-  root.appendChild(ep);
-  root.appendChild(el('label', { class: 'tiny muted', text: 'التوكن' }));
-  root.appendChild(tk);
-
-  const row = el('div', { class: 'row', style: 'display:flex;gap:8px;flex-wrap:wrap;margin:8px 0' });
-  const save = el('button', { class: 'btn primary tiny-btn', text: 'حفظ' });
-  save.onclick = async () => {
-    await setConfig({ endpoint: ep.value.trim(), token: tk.value.trim() });
-    await log('info', 'تم حفظ إعدادات الجسر');
-    await ping();
+  /* ---- login + device binding ---- */
+  const sess = await getSession();
+  root.appendChild(el('label', { class: 'tiny muted', text: 'دخول المنصة — مرة واحدة على الجهاز ده' }));
+  const sstate = el('p', { class: 'tiny' });
+  sstate.appendChild(el('strong', { text: sess ? 'الجلسة: مفتوحة' : 'الجلسة: مش داخل' }));
+  sstate.appendChild(el('span', { class: 'muted', text: sess && sess.expires_at ? (' — لحد ' + String(sess.expires_at).slice(0, 10)) : '' }));
+  root.appendChild(sstate);
+  const ps = el('input', { class: 'input', id: 'bridge-pass', placeholder: 'رمز الدخول', type: 'password' });
+  root.appendChild(ps);
+  const lrow = el('div', { class: 'row', style: 'display:flex;gap:8px;flex-wrap:wrap;margin:8px 0' });
+  const btnLogin = el('button', { class: 'btn primary tiny-btn', text: 'دخول' });
+  btnLogin.onclick = async () => {
+    btnLogin.disabled = true;
+    const r = await login(ps.value.trim());
+    ps.value = '';
+    await log(r.ok ? 'info' : 'error', r.ok ? 'تم الدخول على السيرفر' : ('فشل الدخول: ' + (r.error || '')));
     await paintPanel(root);
   };
+  const btnOut = el('button', { class: 'btn ghost tiny-btn', text: 'خروج' });
+  btnOut.onclick = async () => { await logout(); await log('info', 'تم الخروج'); await paintPanel(root); };
+  lrow.appendChild(btnLogin);
+  lrow.appendChild(btnOut);
+  root.appendChild(lrow);
+
+  const row = el('div', { class: 'row', style: 'display:flex;gap:8px;flex-wrap:wrap;margin:8px 0' });
   const test = el('button', { class: 'btn ghost tiny-btn', text: 'اختبار الاتصال' });
   test.onclick = async () => { await ping(); await paintPanel(root); };
   const sync = el('button', { class: 'btn ghost tiny-btn', text: 'مزامنة الآن' });
   sync.onclick = async () => { await syncNow(); await paintPanel(root); };
   const close = el('button', { class: 'btn ghost tiny-btn', text: 'إغلاق' });
   close.onclick = () => root.remove();
-  [save, test, sync, close].forEach((b) => row.appendChild(b));
+  [test, sync, close].forEach((b) => row.appendChild(b));
   root.appendChild(row);
 
   root.appendChild(el('p', { class: 'tiny muted', text: `في الطابور: ${q.length} مهمة` }));
@@ -385,3 +407,88 @@ document.addEventListener('click', (e) => {
   const t = e.target.closest && e.target.closest('[data-bridge="open"]');
   if (t) { e.preventDefault(); openPanel(); }
 });
+
+
+/* ---------------- login + device binding ---------------- */
+const DEV_KEY = 'bridgeDevice';
+const SESS_KEY = 'bridgeSession';
+
+async function deviceId() {
+  let d = await S.kvGet(DEV_KEY, null);
+  if (!d) {
+    const raw = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : (String(Date.now()) + Math.random().toString(16).slice(2));
+    d = String(raw).replace(/-/g, '');
+    await S.kvSet(DEV_KEY, d);
+  }
+  return d;
+}
+
+export async function getSession() {
+  const s = await S.kvGet(SESS_KEY, null);
+  if (!s || !s.session) return null;
+  if (s.expires_at && Date.parse(s.expires_at) < Date.now()) return null;
+  return s;
+}
+
+export async function login(pass) {
+  if (!pass) return { ok: false, error: 'رمز الدخول فاضي' };
+  try {
+    const dev = await deviceId();
+    const r = await call({ action: 'login', pass: pass, dev: dev });
+    if (!r || r.ok !== true) return { ok: false, error: (r && (r.error || 'login_failed')) || 'login_failed' };
+    await S.kvSet(SESS_KEY, { session: r.session, expires_at: r.expires_at || null, device: dev });
+    return { ok: true, expires_at: r.expires_at || null };
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err) };
+  }
+}
+
+export async function checkSession() {
+  const s = await getSession();
+  if (!s) return { valid: false, reason: 'no_session' };
+  try {
+    const r = await call({ action: 'session', sess: s.session, dev: s.device });
+    if (r && r.valid === true) return { valid: true, expires_at: r.expires_at || s.expires_at };
+    return { valid: false, reason: (r && r.reason) || 'invalid' };
+  } catch (err) {
+    return { valid: false, reason: 'network', detail: String((err && err.message) || err) };
+  }
+}
+
+export async function logout() {
+  const s = await getSession();
+  if (s) {
+    try { await call({ action: 'logout', sess: s.session }); } catch (err) { /* local sign-out still counts */ }
+  }
+  await S.kvSet(SESS_KEY, null);
+  return { ok: true };
+}
+
+/* Private actions carry the session when one exists. The server only enforces
+   it when its AUTH_ENFORCE property is on. */
+export async function authParams() {
+  const s = await getSession();
+  return s ? { sess: s.session, dev: s.device } : {};
+}
+
+/* ---------------- AI + knowledge ---------------- */
+
+/* One call, one answer, straight from the server. The provider, model and
+   latency shown in the UI are the server's own numbers, never estimated here. */
+export async function askModel(prompt) {
+  const json = await call({ action: 'model', prompt: String(prompt || '') }, 60000);
+  return {
+    text: json.text || '',
+    provider: json.label || json.provider || '',
+    providerId: json.provider || '',
+    model: json.model || '',
+    latencyMs: json.latency_ms || 0,
+    at: json.server_time || S.nowIso()
+  };
+}
+
+export async function fetchKnowledge() {
+  const json = await call({ action: 'knowledge' }, 90000);
+  const data = JSON.parse(json.text || '{}');
+  return { data, bytes: json.bytes || 0, servedAt: json.served_at || null };
+}
