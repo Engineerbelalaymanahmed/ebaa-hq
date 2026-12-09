@@ -4,6 +4,7 @@
 import * as S from './store.js';
 import * as C from './core.js';
 import { Office3D, webglAvailable } from './office3d.js';
+import * as SYNC from './sync.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -110,6 +111,7 @@ function field(label, name, opts = {}) {
 const NAV = [
   { group: 'المقر' },
   { id: 'dashboard', label: 'لوحة القيادة', icon: '▦' },
+  { id: 'ask', label: 'اسأل الذكاء', icon: '✦' },
   { id: 'office', label: 'المقر الافتراضي', icon: '◈' },
   { id: 'chat', label: 'مساحة المحادثة', icon: '✉' },
   { group: 'التشغيل' },
@@ -137,6 +139,7 @@ const NAV = [
 
 const TITLES = {
   dashboard: ['لوحة القيادة', 'ملخص تشغيلي من بيانات حقيقية'],
+  ask: ['اسأل الذكاء الاصطناعي', 'Gemini عبر جسر المنصة'],
   office: ['المقر الافتراضي', 'EBAA VIRTUAL HQ'],
   agents: ['فريق الأدوار', 'ستة أدوار ومدير مركزي'],
   tasks: ['إدارة المهام', 'لوحة كانبان وسجل كامل'],
@@ -209,6 +212,7 @@ export async function render() {
   view.innerHTML = '<div class="empty">جارٍ التحميل…</div>';
   let out;
   switch (route) {
+    case 'ask': out = await viewAsk(); break;
     case 'office': out = viewOffice(); break;
     case 'agents': out = param ? await viewAgentDetail(param) : viewAgents(); break;
     case 'tasks': out = viewTasks(); break;
@@ -291,6 +295,12 @@ async function viewDashboard() {
     <button class="btn" data-action="new-agent">وكيل جديد</button>
     <button class="btn ghost" data-action="go-office">فتح المقر</button>
   </div>
+
+  <a class="card ask-card" href="#/ask" style="display:block;margin-top:14px;text-decoration:none">
+    <div class="card-h"><h2>اسأل الذكاء الاصطناعي</h2><span class="muted tiny">Gemini · جاهز</span></div>
+    <p class="tiny muted" style="margin:0">اكتب سؤالك واضغط اسأل، والرد بيرجع من الخادم مباشرة — من غير أي إعدادات ولا مفاتيح.</p>
+    <span class="btn primary" style="margin-top:10px;display:inline-block">افتح صندوق السؤال ←</span>
+  </a>
 
   <div class="grid k2" style="margin-top:14px">
     <section class="card">
@@ -735,27 +745,184 @@ async function viewProjectDetail(id) {
   return { html };
 }
 
+/* ---------------- ask the model ---------------- */
+
+function askLogHtml(log) {
+  if (!log.length) return emptyState('لسه مفيش أسئلة.');
+  return log.slice(0, 8).map(a => `<div class="item"><span class="grow">
+    <span class="t">${esc(a.q)}</span>
+    <span class="s">${esc((a.a || '').slice(0, 140))}${(a.a || '').length > 140 ? '…' : ''}</span>
+    <span class="s">${esc(a.provider || '')} · ${esc(a.model || '')} · ${a.ms || 0}ms · ${fmtDate(a.at)}</span></span></div>`).join('');
+}
+
+async function viewAsk() {
+  const log = (await S.kvGet('askLog', [])) || [];
+  const html = `
+  <div class="card">
+    <div class="card-h"><h2>اسأل الذكاء الاصطناعي</h2><span class="muted tiny">Gemini · عبر جسر المنصة</span></div>
+    <p class="tiny muted" style="margin:0 0 10px">اكتب سؤالك هنا. الرد بيرجع من الخادم، والموديل والزمن الظاهرين هما أرقام الخادم نفسه.</p>
+    <form id="ask-form" class="stack">
+      <textarea id="ask-text" class="input" rows="4" placeholder="مثال: اكتبلي خطة محتوى أسبوع لصفحة EBAA على لينكدإن" aria-label="سؤالك"></textarea>
+      <div class="row" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <button class="btn primary" type="submit" id="ask-send">اسأل</button>
+        <span class="tiny muted" id="ask-state"></span>
+      </div>
+    </form>
+    <div id="ask-answer"></div>
+  </div>
+  <div class="card" style="margin-top:12px">
+    <div class="card-h"><h2>آخر الأسئلة</h2><span class="muted tiny">${log.length}</span></div>
+    <div class="list" id="ask-log">${askLogHtml(log)}</div>
+  </div>`;
+  return {
+    html,
+    mount: (root) => {
+      const form = $('#ask-form', root);
+      const box = $('#ask-text', root);
+      const out = $('#ask-answer', root);
+      const st = $('#ask-state', root);
+      const btn = $('#ask-send', root);
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const text = box.value.trim();
+        if (!text) { box.focus(); return; }
+        btn.disabled = true;
+        st.textContent = 'بيجيب الرد…';
+        out.innerHTML = '';
+        try {
+          const r = await SYNC.askModel(text);
+          out.innerHTML = `<div class="card" style="margin-top:12px;background:#101d33">
+            <div class="card-h"><h3>الرد</h3><span class="muted tiny">${esc(r.provider)} · ${esc(r.model)} · ${r.latencyMs}ms</span></div>
+            <div class="answer">${esc(r.text)}</div></div>`;
+          st.textContent = 'تم';
+          const log = (await S.kvGet('askLog', [])) || [];
+          log.unshift({ q: text, a: r.text, provider: r.provider, model: r.model, ms: r.latencyMs, at: S.nowIso() });
+          await S.kvSet('askLog', log.slice(0, 20));
+          const lg = $('#ask-log', root);
+          if (lg) lg.innerHTML = askLogHtml(log);
+        } catch (err) {
+          st.textContent = '';
+          out.innerHTML = `<div class="note warn" style="margin-top:12px">${esc(err.message)}</div>`;
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
+  };
+}
+
 /* ---------------- knowledge ---------------- */
 
+const K_CACHE = 'knowledgeIndex';
+const SRC_LABEL = { notion: 'نوشن', drive: 'درايف', site: 'الموقع' };
+
+async function loadKnowledgeIndex(force) {
+  if (!force) {
+    const c = await S.kvGet(K_CACHE, null);
+    if (c && c.data && Array.isArray(c.data.items) && c.data.items.length) return c;
+  }
+  const r = await SYNC.fetchKnowledge();
+  const rec = { data: r.data, bytes: r.bytes, servedAt: r.servedAt, fetchedAt: S.nowIso() };
+  await S.kvSet(K_CACHE, rec);
+  return rec;
+}
+
+function searchKnowledge(items, q, src) {
+  const words = (q || '').toLowerCase().split(/\s+/).filter(Boolean);
+  return items.filter(it => {
+    if (src && it.source_type !== src) return false;
+    if (!words.length) return true;
+    const hay = [it.title, it.summary_ar, (it.tags || []).join(' '), it.content].join(' ').toLowerCase();
+    return words.every(w => hay.indexOf(w) !== -1);
+  });
+}
+
+function kItemHtml(it) {
+  const body = it.summary_ar || it.content || '';
+  return `<div class="item"><span class="grow">
+    <span class="t">${esc(it.title)}</span>
+    <span class="s">${esc(body.slice(0, 170))}${body.length > 170 ? '…' : ''}</span>
+    <span class="s">${esc(SRC_LABEL[it.source_type] || it.source_type || '')} · ${fmtDate(it.updated_at)}${(it.tags || []).length ? ' · ' + esc((it.tags || []).slice(0, 3).join('، ')) : ''}</span></span>
+    <button class="btn small ghost" data-kopen="${esc(it.id)}">اقرأ</button>
+    ${it.source_url ? `<a class="btn small ghost" href="${esc(it.source_url)}" target="_blank" rel="noopener">المصدر ↗</a>` : ''}</div>`;
+}
+
 function viewKnowledge() {
-  const cats = [...new Set(state.knowledge.map(k => k.category))];
   const html = `
-  <div class="row between" style="margin-bottom:10px">
-    <p class="muted tiny" style="margin:0">ذاكرة المنصة: مستندات، أدلة، إجراءات، دروس مستفادة. كل مدخل يحمل مصدره وتاريخ تحديثه.</p>
-    <button class="btn primary" data-action="new-knowledge">مدخل جديد</button>
+  <div class="card">
+    <div class="card-h"><h2>فهرس المعرفة</h2><span class="muted tiny" id="k-meta">—</span></div>
+    <p class="tiny muted" style="margin:0 0 10px">الفهرس بيتبني من نوشن والدرايف والموقع، وبيتقرأ من الخادم بعد الدخول. البحث بيغطي العنوان والملخص والنص والوسوم.</p>
+    <form id="k-search" class="row" style="display:flex;gap:8px;flex-wrap:wrap;margin:0">
+      <input id="k-q" class="input" placeholder="ابحث… كلمة أو جملة" aria-label="بحث" style="flex:1;min-width:190px">
+      <select id="k-src" class="input" aria-label="المصدر">
+        <option value="">كل المصادر</option>
+        <option value="notion">نوشن</option>
+        <option value="drive">درايف</option>
+        <option value="site">الموقع</option>
+      </select>
+      <button class="btn primary" type="submit">بحث</button>
+      <button class="btn ghost" type="button" id="k-refresh">تحديث من الخادم</button>
+    </form>
+    <div id="k-results" class="list" style="margin-top:12px"></div>
   </div>
-  ${state.knowledge.length ? cats.map(cat => `
-    <section class="card" style="margin-bottom:12px">
-      <div class="card-h"><h3>${esc(cat)}</h3><span class="muted tiny">${state.knowledge.filter(k => k.category === cat).length}</span></div>
-      <div class="list">${state.knowledge.filter(k => k.category === cat).map(k => `
-        <div class="item"><span class="grow"><span class="t">${esc(k.title)}</span>
-        <span class="s">${esc((k.body || '').slice(0, 120))}${(k.body || '').length > 120 ? '…' : ''}</span>
-        <span class="s">المصدر: ${esc(k.source || 'غير محدد')} · ${fmtDate(k.updatedAt)}</span></span>
-        <button class="btn small ghost" data-action="view-knowledge" data-id="${k.id}">عرض</button>
-        <button class="btn small ghost" data-action="delete-knowledge" data-id="${k.id}">حذف</button></div>`).join('')}</div>
-    </section>`).join('')
-  : emptyState('مركز المعرفة فارغ. أضف أول مدخل: دليل علامة، إجراء تشغيل، أو ملاحظة بحث.')}`;
-  return { html };
+  <div class="card" style="margin-top:12px">
+    <div class="card-h"><h2>ملاحظات محلية</h2><span class="muted tiny">${state.knowledge.length}</span></div>
+    ${state.knowledge.length ? `<div class="list">${state.knowledge.map(k => `
+      <div class="item"><span class="grow"><span class="t">${esc(k.title)}</span>
+      <span class="s">${esc((k.body || '').slice(0, 120))}${(k.body || '').length > 120 ? '…' : ''}</span></span>
+      <button class="btn small ghost" data-action="view-knowledge" data-id="${k.id}">عرض</button>
+      <button class="btn small ghost" data-action="delete-knowledge" data-id="${k.id}">حذف</button></div>`).join('')}</div>`
+      : emptyState('مفيش ملاحظات محلية. الفهرس الكبير فوق جاي من الخادم.')}
+    <button class="btn ghost tiny-btn" data-action="new-knowledge" style="margin-top:8px">ملاحظة محلية جديدة</button>
+  </div>`;
+  return {
+    html,
+    mount: async (root) => {
+      const res = $('#k-results', root);
+      const meta = $('#k-meta', root);
+      const q = $('#k-q', root);
+      const src = $('#k-src', root);
+      const form = $('#k-search', root);
+      const refresh = $('#k-refresh', root);
+      let items = [];
+      let timer = null;
+      const paint = () => {
+        const hits = searchKnowledge(items, q.value, src.value);
+        res.innerHTML = hits.length
+          ? hits.slice(0, 40).map(kItemHtml).join('')
+          : emptyState(items.length ? 'مفيش نتائج للبحث ده.' : 'الفهرس لسه مجاش من الخادم.');
+        if (items.length) meta.textContent = `${items.length} مدخل · ظاهر ${Math.min(hits.length, 40)}`;
+      };
+      const load = async (force) => {
+        meta.textContent = 'بيجيب الفهرس من الخادم…';
+        res.innerHTML = '';
+        try {
+          const rec = await loadKnowledgeIndex(force);
+          items = (rec.data && rec.data.items) || [];
+          const counts = (rec.data && rec.data.counts) || {};
+          meta.textContent = `${items.length} مدخل · نوشن ${counts.notion || 0} · درايف ${counts.drive || 0} · الموقع ${counts.site || 0}`;
+          paint();
+        } catch (err) {
+          meta.textContent = 'تعذر تحميل الفهرس';
+          res.innerHTML = `<div class="note warn">مش قدرت أجيب فهرس المعرفة: ${esc(err.message)}</div>`;
+        }
+      };
+      form.addEventListener('submit', (e) => { e.preventDefault(); paint(); });
+      q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(paint, 180); });
+      src.addEventListener('change', paint);
+      refresh.addEventListener('click', () => load(true));
+      res.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-kopen]');
+        if (!b) return;
+        const it = items.find(x => x.id === b.dataset.kopen);
+        if (!it) return;
+        openModal(it.title, `<p class="tiny muted">${esc(SRC_LABEL[it.source_type] || it.source_type || '')} · ${fmtDate(it.updated_at)}</p>
+          <div class="answer">${esc(it.content || it.summary_ar || '')}</div>
+          ${it.source_url ? `<p><a href="${esc(it.source_url)}" target="_blank" rel="noopener">فتح المصدر ↗</a></p>` : ''}`);
+      });
+      await load(false);
+    }
+  };
 }
 
 /* ---------------- automation ---------------- */
@@ -1904,4 +2071,4 @@ export function bindGlobalActions() {
   document.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCommandBar(); }
   });
-                                                               }
+     }
