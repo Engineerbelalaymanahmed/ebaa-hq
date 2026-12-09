@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1526">
+<meta name="description" content="BELAL AUTOMATION LAB v1 - EBAA VIRTUAL HQ. منصة تشغيل شخصية: مقر ثلاثي الأبعاد، فريق أدوار، إدارة مهام ومشاريع، معرفة، أتمتة، تقارير.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
+<title>BELAL AUTOMATION LAB v1 | EBAA VIRTUAL HQ</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1526'/%3E%3Cpath d='M18 46V18h16a9 9 0 0 1 0 18H18' stroke='%23e6c25a' stroke-width='4' fill='none'/%3E%3Ccircle cx='45' cy='45' r='4' fill='%233f6fd8'/%3E%3C/svg%3E">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#view">تجاوز إلى المحتوى</a>
+
+<div id="lock" class="lock hidden" aria-hidden="true">
+  <div class="lock-card">
+    <div class="brand-mark">EBAA</div>
+    <h1>EBAA VIRTUAL HQ</h1>
+    <p class="muted">المنصة مقفلة. أدخل رمز الدخول الخاص بالمالك.</p>
+    <form id="lock-form" class="stack">
+      <input id="lock-code" type="password" inputmode="numeric" autocomplete="current-password" placeholder="رمز الدخول" aria-label="رمز الدخول">
+      <button class="btn primary" type="submit">دخول</button>
+      <p id="lock-error" class="error" role="alert"></p>
+    </form>
+  </div>
+</div>
+
+<div id="shell" class="shell">
+  <aside class="sidebar" id="sidebar" aria-label="التنقل الرئيسي">
+    <div class="brand">
+      <span class="brand-mark small">EBAA</span>
+      <div>
+        <strong>BELAL AUTOMATION LAB</strong>
+        <span class="muted tiny">v1 · EBAA VIRTUAL HQ</span>
+      </div>
+    </div>
+    <nav id="nav" class="nav"></nav>
+    <div class="side-foot">
+      <div class="tiny muted" id="storage-note">الحفظ: IndexedDB داخل المتصفح</div>
+      <button class="btn ghost tiny-btn" data-action="export-data">تصدير نسخة</button>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <button class="icon-btn only-mobile" data-action="toggle-drawer" aria-label="القائمة">☰</button>
+      <div class="topbar-title">
+        <h1 id="page-title">لوحة القيادة</h1>
+        <span class="muted tiny" id="page-sub">EBAA CORE</span>
+      </div>
+      <div class="topbar-actions">
+        <button class="icon-btn" data-action="open-command" aria-label="شريط الأوامر" title="شريط الأوامر">⌘</button>
+        <button class="icon-btn" data-action="open-notifications" aria-label="الإشعارات" title="الإشعارات">🔔<span id="notif-badge" class="badge-dot hidden"></span></button>
+        <button class="icon-btn" data-action="toggle-mode" id="mode-btn" aria-label="تبديل وضع العرض" title="3D / 2D">3D</button>
+      </div>
+    </header>
+
+    <main id="view" class="view" tabindex="-1"></main>
+
+    <nav class="bottom-nav only-mobile" aria-label="تنقل سريع">
+      <a href="#/dashboard" data-nav="dashboard"><span>▦</span>الرئيسية</a>
+      <a href="#/office" data-nav="office"><span>◈</span>المقر</a>
+      <a href="#/tasks" data-nav="tasks"><span>✓</span>المهام</a>
+      <a href="#/chat" data-nav="chat"><span>✉</span>المحادثة</a>
+      <a href="#/more" data-nav="more"><span>≡</span>المزيد</a>
+    </nav>
+  </div>
+</div>
+
+<div id="drawer" class="drawer hidden" aria-hidden="true">
+  <div class="drawer-panel" id="drawer-nav"></div>
+</div>
+
+<div id="modal-root"></div>
+<div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+<noscript>
+  <div style="padding:24px;font-family:system-ui">هذه المنصة تحتاج JavaScript. فعّله ثم أعد تحميل الصفحة.</div>
+</noscript>
+
+<script src="three.min.js" defer></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
