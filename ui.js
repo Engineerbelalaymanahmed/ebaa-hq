@@ -1,10 +1,10 @@
 /* BELAL AUTOMATION LAB v1 - EBAA VIRTUAL HQ
    ui.js - router, views, forms. Presentation only; all logic lives in core.js and store.js. */
 
-import * as S from './store.js?v=8';
-import * as C from './core.js?v=8';
-import { Office3D, webglAvailable } from './office3d.js?v=8';
-import * as SYNC from './sync.js?v=8';
+import * as S from './store.js?v=9';
+import * as C from './core.js?v=9';
+import { Office3D, webglAvailable } from './office3d.js?v=9';
+import * as SYNC from './sync.js?v=9';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -747,6 +747,12 @@ async function viewProjectDetail(id) {
 
 /* ---------------- ask the model ---------------- */
 
+function fmtAnswer(t) {
+  return esc(t)
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/\n/g, '<br>');
+}
+
 function askLogHtml(log) {
   if (!log.length) return emptyState('لسه مفيش أسئلة.');
   return log.slice(0, 8).map(a => `<div class="item"><span class="grow">
@@ -793,7 +799,7 @@ async function viewAsk() {
           const r = await SYNC.askModel(text);
           out.innerHTML = `<div class="card" style="margin-top:12px;background:#101d33">
             <div class="card-h"><h3>الرد</h3><span class="muted tiny">${esc(r.provider)} · ${esc(r.model)} · ${r.latencyMs}ms</span></div>
-            <div class="answer">${esc(r.text)}</div></div>`;
+            <div class="answer">${fmtAnswer(r.text)}</div></div>`;
           st.textContent = 'تم';
           const log = (await S.kvGet('askLog', [])) || [];
           log.unshift({ q: text, a: r.text, provider: r.provider, model: r.model, ms: r.latencyMs, at: S.nowIso() });
@@ -2071,4 +2077,4 @@ export function bindGlobalActions() {
   document.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCommandBar(); }
   });
-                                                       }
+                                                      }
