@@ -2,10 +2,10 @@
    app.js - bootstrap. Opens the local database, seeds first-run data, handles the owner lock,
    runs startup rules once per day, then mounts the interface. */
 
-import * as S from './store.js?v=7';
-import * as C from './core.js?v=7';
-import * as UI from './ui.js?v=7';
-import * as SYNC from './sync.js?v=7';
+import * as S from './store.js?v=8';
+import * as C from './core.js?v=8';
+import * as UI from './ui.js?v=8';
+import * as SYNC from './sync.js?v=8';
 
 function fail(message) {
   const view = document.getElementById('view');
@@ -97,6 +97,22 @@ function showLogin(prefs) {
       await enter();
     });
   }
+}
+
+async function boot() {
+  await S.openDb();
+  await C.seedIfEmpty();
+  const prefs = (await S.kvGet('prefs', {})) || {};
+  UI.state.prefs = prefs;
+  UI.state.mode3d = prefs.mode3d !== false;
+  UI.buildNav();
+  UI.updateModeButton();
+  await UI.refreshData();
+  await startupRules();
+  await UI.render();
+  await SYNC.init();
+  const note = document.getElementById('storage-note');
+  if (note) note.textContent = 'الحفظ: IndexedDB داخل المتصفح · بلا خادم';
 }
 
 async function main() {
