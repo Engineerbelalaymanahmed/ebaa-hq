@@ -93,7 +93,12 @@ async function call(params, timeoutMs = 20000) {
       empty_prompt: 'اكتب السؤال الأول',
       knowledge_empty: 'مفيش فهرس معرفة مرفوع على الخادم',
       knowledge_unreadable: 'الخادم مقدرش يقرأ فهرس المعرفة',
-      no_text: 'مفيش نص للرفع'
+      no_text: 'مفيش نص للرفع',
+      bad_pass: 'الرمز غلط',
+      locked: 'محاولات كتير — استنى شوية وحاول تاني',
+      no_passcode_set: 'مفيش رمز متسجّل على السيرفر',
+      no_device: 'الجهاز مش متعرّف عليه',
+      weak_pass: 'الرمز قصير — ٨ حروف على الأقل'
     };
     throw new Error(map[json.error] || json.error || 'خطأ من الجسر');
   }
