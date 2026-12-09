@@ -1,10 +1,10 @@
 /* BELAL AUTOMATION LAB v1 - EBAA VIRTUAL HQ
    ui.js - router, views, forms. Presentation only; all logic lives in core.js and store.js. */
 
-import * as S from './store.js?v=9';
-import * as C from './core.js?v=9';
-import { Office3D, webglAvailable } from './office3d.js?v=9';
-import * as SYNC from './sync.js?v=9';
+import * as S from './store.js?v=10';
+import * as C from './core.js?v=10';
+import { Office3D, webglAvailable } from './office3d.js?v=10';
+import * as SYNC from './sync.js?v=10';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -761,16 +761,28 @@ function askLogHtml(log) {
     <span class="s">${esc(a.provider || '')} · ${esc(a.model || '')} · ${a.ms || 0}ms · ${fmtDate(a.at)}</span></span></div>`).join('');
 }
 
+function taskResultHtml(r) {
+  const who = r.roles.map(x => x.ar).join(' + ');
+  return `<div class="card" style="margin-top:12px;background:#101d33">
+    <div class="card-h"><h3>خطة التنفيذ</h3><span class="muted tiny">${esc(who)} · ${r.totalMs}ms</span></div>
+    ${r.roles.map(x => `<div style="margin-bottom:16px">
+      <div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><strong>${esc(x.ar)}</strong>
+      <span class="muted tiny">${x.ok ? esc(x.provider || '') + ' · ' + esc(x.model || '') + ' · ' + (x.ms || 0) + 'ms' : 'الدور ده ما قدرش ينفذ'}</span></div>
+      <div class="answer">${x.ok ? fmtAnswer(x.text || '') : '<span class="muted">مفيش مخرج من الدور ده في المحاولة اللي فاتت. جرّب تاني، أو اقسم المهمة على جزء أصغر.</span>'}</div></div>`).join('')}
+  </div>`;
+}
+
 async function viewAsk() {
   const log = (await S.kvGet('askLog', [])) || [];
   const html = `
   <div class="card">
     <div class="card-h"><h2>اسأل الذكاء الاصطناعي</h2><span class="muted tiny">Gemini · عبر جسر المنصة</span></div>
-    <p class="tiny muted" style="margin:0 0 10px">اكتب سؤالك هنا. الرد بيرجع من الخادم، والموديل والزمن الظاهرين هما أرقام الخادم نفسه.</p>
+    <p class="tiny muted" style="margin:0 0 10px">خانة واحدة: اكتب سؤال واضغط «اسأل» للرد السريع، أو اكتب مهمة واضغط «نفّذ كمهمة» فيختار الأدوار المناسبة من فريقك، وكل دور ينفذ الجزء بتاعه، والمهمة تتسجل في المهام وتستنى اعتمادك قبل أي نشر.</p>
     <form id="ask-form" class="stack">
       <textarea id="ask-text" class="input" rows="4" placeholder="مثال: اكتبلي خطة محتوى أسبوع لصفحة EBAA على لينكدإن" aria-label="سؤالك"></textarea>
       <div class="row" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <button class="btn primary" type="submit" id="ask-send">اسأل</button>
+        <button class="btn" type="button" id="ask-run">نفّذ كمهمة</button>
         <span class="tiny muted" id="ask-state"></span>
       </div>
     </form>
@@ -788,6 +800,34 @@ async function viewAsk() {
       const out = $('#ask-answer', root);
       const st = $('#ask-state', root);
       const btn = $('#ask-send', root);
+      const run = $('#ask-run', root);
+      run.addEventListener('click', async () => {
+        const text = box.value.trim();
+        if (!text) { box.focus(); return; }
+        run.disabled = true;
+        btn.disabled = true;
+        st.textContent = 'الأدوار بتشتغل…';
+        out.innerHTML = '';
+        try {
+          const r = await SYNC.runTask(text);
+          out.innerHTML = taskResultHtml(r);
+          const task = await C.createTask({ title: text.slice(0, 120), desc: text }, { source: 'ask' });
+          const done = r.roles.filter(x => x.ok);
+          for (const role of done) {
+            await C.addDeliverable(task.id, { title: 'مخرج ' + role.ar, body: role.text || '', type: 'نص' });
+          }
+          await C.requestApproval('publish', 'اعتماد ونشر: ' + task.title,
+            'مخرج جاهز من: ' + done.map(x => x.ar).join(' + ') + (done.length < r.roles.length ? ' · أدوار ما نفذتش: ' + r.roles.filter(x => !x.ok).map(x => x.ar).join('، ') : ''), { taskId: task.id });
+          out.insertAdjacentHTML('beforeend', `<div class="note" style="margin-top:12px">اتسجلت في المهام باسم «${esc(task.title)}»، والمخرج مستني اعتمادك في صفحة الموافقات قبل أي نشر. <a href="#/tasks">المهام</a> · <a href="#/approvals">الموافقات</a></div>`);
+          st.textContent = 'تم';
+        } catch (err) {
+          st.textContent = '';
+          out.innerHTML = `<div class="note warn" style="margin-top:12px">${esc(err.message)}</div>`;
+        } finally {
+          run.disabled = false;
+          btn.disabled = false;
+        }
+      });
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         const text = box.value.trim();
@@ -2077,4 +2117,4 @@ export function bindGlobalActions() {
   document.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCommandBar(); }
   });
-                                                      }
+         }
