@@ -7,7 +7,7 @@
    - Tasks made while the bridge is unreachable go into a queue and are pushed later.
    - Every attempt is written to a visible log (last 40 entries). */
 
-import * as S from './store.js?v=9';
+import * as S from './store.js?v=10';
 
 /* The bridge endpoint is fixed in the code. The owner never types a URL or a
    token, and the browser stores neither: access is the server session. */
@@ -61,6 +61,54 @@ function buildUrl(cfg, params) {
   return u.toString();
 }
 
+/* Long text cannot travel in a query string (an Arabic task triples in length when
+   encoded), so task mode posts the body instead. */
+function errText(json) {
+  const map = {
+    unauthorized: json.reason === 'token_required' ? 'الإجراء ده للمالك بس' : 'لازم تسجّل دخول الأول',
+    server_not_configured: 'الخادم غير مُعد (TOKEN أو SHEET_ID ناقص)',
+    unknown_action: 'إجراء غير معروف على الجسر',
+    all_providers_failed: 'كل مزوّدي الذكاء الاصطناعي فشلوا',
+    empty_prompt: 'اكتب السؤال الأول',
+    knowledge_empty: 'مفيش فهرس معرفة مرفوع على الخادم',
+    knowledge_unreadable: 'الخادم مقدرش يقرأ فهرس المعرفة',
+    no_text: 'مفيش نص للرفع',
+    bad_pass: 'الرمز غلط',
+    locked: 'محاولات كتير — استنى شوية وحاول تاني',
+    no_passcode_set: 'مفيش رمز متسجّل على السيرفر',
+    no_device: 'الجهاز مش متعرّف عليه',
+    weak_pass: 'الرمز قصير — ٨ حروف على الأقل'
+  };
+  return map[json.error] || json.error || 'خطأ من الجسر';
+}
+
+async function callPost(params, timeoutMs = 150000) {
+  const cfg = await getConfig();
+  const auth = await authParams();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  let text;
+  try {
+    const res = await fetch(cfg.endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ ...auth, ...params }),
+      redirect: 'follow',
+      signal: ctrl.signal
+    });
+    text = await res.text();
+  } catch (err) {
+    clearTimeout(timer);
+    if (err.name === 'AbortError') throw new Error('انتهت مدة الانتظار');
+    throw new Error('تعذر الوصول إلى الجسر: ' + (err.message || 'خطأ شبكة'));
+  }
+  clearTimeout(timer);
+  let json;
+  try { json = JSON.parse(text); } catch (err) { throw new Error('رد غير مفهوم من الجسر'); }
+  if (!json.ok) throw new Error(errText(json));
+  return json;
+}
+
 async function call(params, timeoutMs = 20000) {
   const cfg = await getConfig();
   const auth = await authParams();
@@ -84,24 +132,7 @@ async function call(params, timeoutMs = 20000) {
   } catch (err) {
     throw new Error('رد غير مفهوم من الجسر');
   }
-  if (!json.ok) {
-    const map = {
-      unauthorized: json.reason === 'token_required' ? 'الإجراء ده للمالك بس' : 'لازم تسجّل دخول الأول',
-      server_not_configured: 'الخادم غير مُعد (TOKEN أو SHEET_ID ناقص)',
-      unknown_action: 'إجراء غير معروف على الجسر',
-      all_providers_failed: 'كل مزوّدي الذكاء الاصطناعي فشلوا',
-      empty_prompt: 'اكتب السؤال الأول',
-      knowledge_empty: 'مفيش فهرس معرفة مرفوع على الخادم',
-      knowledge_unreadable: 'الخادم مقدرش يقرأ فهرس المعرفة',
-      no_text: 'مفيش نص للرفع',
-      bad_pass: 'الرمز غلط',
-      locked: 'محاولات كتير — استنى شوية وحاول تاني',
-      no_passcode_set: 'مفيش رمز متسجّل على السيرفر',
-      no_device: 'الجهاز مش متعرّف عليه',
-      weak_pass: 'الرمز قصير — ٨ حروف على الأقل'
-    };
-    throw new Error(map[json.error] || json.error || 'خطأ من الجسر');
-  }
+  if (!json.ok) throw new Error(errText(json));
   return json;
 }
 
@@ -496,4 +527,15 @@ export async function fetchKnowledge() {
   const json = await call({ action: 'knowledge' }, 90000);
   const data = JSON.parse(json.text || '{}');
   return { data, bytes: json.bytes || 0, servedAt: json.served_at || null };
+}
+
+/* Task mode: one task in, the server picks the roles and each role answers. */
+export async function runTask(text) {
+  const json = await callPost({ action: 'taskrun', task: String(text || '') });
+  return {
+    task: json.task || '',
+    roles: (json.roles || []).filter(Boolean),
+    routedBy: json.routed_by || '',
+    totalMs: json.total_ms || 0
+  };
 }
