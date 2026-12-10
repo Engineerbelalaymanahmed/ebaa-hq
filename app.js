@@ -2,10 +2,10 @@
    app.js - bootstrap. Opens the local database, seeds first-run data, handles the owner lock,
    runs startup rules once per day, then mounts the interface. */
 
-import * as S from './store.js?v=10';
-import * as C from './core.js?v=10';
-import * as UI from './ui.js?v=10';
-import * as SYNC from './sync.js?v=10';
+import * as S from './store.js?v=11';
+import * as C from './core.js?v=11';
+import * as UI from './ui.js?v=11';
+import * as SYNC from './sync.js?v=11';
 
 function fail(message) {
   const view = document.getElementById('view');
