@@ -1,10 +1,10 @@
 /* BELAL AUTOMATION LAB v1 - EBAA VIRTUAL HQ
    ui.js - router, views, forms. Presentation only; all logic lives in core.js and store.js. */
 
-import * as S from './store.js?v=10';
-import * as C from './core.js?v=10';
-import { Office3D, webglAvailable } from './office3d.js?v=10';
-import * as SYNC from './sync.js?v=10';
+import * as S from './store.js?v=11';
+import * as C from './core.js?v=11';
+import { Office3D, webglAvailable } from './office3d.js?v=11';
+import * as SYNC from './sync.js?v=11';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -932,8 +932,36 @@ function viewKnowledge() {
       const refresh = $('#k-refresh', root);
       let items = [];
       let timer = null;
+      let ms = null;
+      const buildIndex = async () => {
+        try {
+          const mod = await import('https://cdn.jsdelivr.net/npm/minisearch@7.2.0/dist/es/index.js');
+          const MiniSearch = mod.default || mod.MiniSearch;
+          ms = new MiniSearch({
+            fields: ['title', 'summary_ar', 'content', 'tags'],
+            storeFields: ['id'],
+            searchOptions: { boost: { title: 3, tags: 2 }, fuzzy: 0.2, prefix: true }
+          });
+          ms.addAll(items.map(it => ({
+            id: it.id, title: it.title || '', summary_ar: it.summary_ar || '',
+            content: it.content || '', tags: (it.tags || []).join(' ')
+          })));
+        } catch (err) {
+          ms = null;
+        }
+      };
       const paint = () => {
-        const hits = searchKnowledge(items, q.value, src.value);
+        const qv = q.value.trim();
+        let hits;
+        if (qv && ms) {
+          const byId = new Map(items.map(it => [it.id, it]));
+          hits = ms.search(qv)
+            .map(r => byId.get(r.id))
+            .filter(Boolean)
+            .filter(it => !src.value || it.source_type === src.value);
+        } else {
+          hits = searchKnowledge(items, q.value, src.value);
+        }
         res.innerHTML = hits.length
           ? hits.slice(0, 40).map(kItemHtml).join('')
           : emptyState(items.length ? 'مفيش نتائج للبحث ده.' : 'الفهرس لسه مجاش من الخادم.');
@@ -947,6 +975,7 @@ function viewKnowledge() {
           items = (rec.data && rec.data.items) || [];
           const counts = (rec.data && rec.data.counts) || {};
           meta.textContent = `${items.length} مدخل · نوشن ${counts.notion || 0} · درايف ${counts.drive || 0} · الموقع ${counts.site || 0}`;
+          await buildIndex();
           paint();
         } catch (err) {
           meta.textContent = 'تعذر تحميل الفهرس';
