@@ -130,8 +130,8 @@ a:hover{text-decoration:underline}
 .list{display:flex;flex-direction:column;gap:8px}
 .item{display:flex;gap:10px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:var(--r-sm);background:#14203300}
 .item:hover{background:#16243a}
-.item .t{font-weight:600;font-size:.9rem}
-.item .s{font-size:.76rem;color:var(--muted)}
+.item .t{display:block;font-weight:600;font-size:.9rem;line-height:1.5}
+.item .s{display:block;font-size:.76rem;color:var(--muted);margin-top:2px}
 .table{width:100%;border-collapse:collapse;font-size:.85rem}
 .table th,.table td{padding:8px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}
 .table th{color:var(--muted);font-weight:600;font-size:.76rem}
